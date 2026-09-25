@@ -362,7 +362,13 @@
       jsonpCounter++;
       var cbName = "jsonpCallback_" + jsonpCounter + "_" + Date.now();
       var scriptElement = document.createElement("script");
-      var networkTimeout = setTimeout(function(){ removeScript(); failureCallback(new Error("Timeout")); }, 15000);
+      // 45s (not 15s): saveBatch now also generates a PDF and calls WATI's
+      // WhatsApp API server-side, which can take longer than a simple
+      // sheet write. A too-short timeout here caused false "failed"
+      // results even when the save had actually succeeded — the browser
+      // gave up waiting, the item got queued again, and got saved TWICE
+      // when Save was tapped a second time. This dedupes that risk.
+      var networkTimeout = setTimeout(function(){ removeScript(); failureCallback(new Error("Timeout")); }, 45000);
 
       function removeScript(){
         clearTimeout(networkTimeout);
@@ -474,6 +480,14 @@
       });
     }
 
+    // Generates a unique ID per scanned entry so the server can recognize
+    // if the exact same item ever arrives twice (e.g. a slow/timed-out
+    // save that actually succeeded, then got resent) and skip writing a
+    // duplicate row instead of inserting it again.
+    function generateEntryId() {
+      return "e" + Date.now() + "_" + Math.floor(Math.random() * 1000000);
+    }
+
     function commitPayloadEntryToStaging(quantityToLog) {
       var itemObject = {
         type: "PRODUCTION",
@@ -481,7 +495,8 @@
         category: currentScannedPayload.category,
         product: currentScannedPayload.product,
         qty: quantityToLog,
-        branch: ""
+        branch: "",
+        entryId: generateEntryId()
       };
 
       centralBatchCollection.unshift(itemObject);
@@ -628,7 +643,10 @@
 
     // Sends the workspace in small chunks so large batches never blow past
     // the URL length limit (the previous single-call approach silently
-    // failed once you'd scanned a lot of items).
+    // failed once you'd scanned a lot of items). Each successful chunk save
+    // now also triggers a WhatsApp summary from the server (Code.gs) —
+    // this function just reads back whether that WhatsApp send worked so
+    // the on-screen status text can reflect it. No UI elements were added.
     async function submitEntireDeskBatch() {
       if (centralBatchCollection.length === 0) {
         setLogStatus("Workspace history log is empty.", "error");
@@ -644,14 +662,29 @@
       var toSend = centralBatchCollection.slice().reverse();
       var chunks = chunkArray(toSend, SAVE_CHUNK_SIZE);
       var savedCount = 0;
+      var anyWhatsAppSent = false;
+      var anyWhatsAppAttempted = false;
+
+      // One shared ID for every chunk of THIS save tap — the server uses
+      // it to accumulate all chunks and send exactly ONE WhatsApp message
+      // for the whole save, instead of one per chunk.
+      var batchId = "b" + Date.now() + "_" + Math.floor(Math.random() * 100000);
 
       setLogStatus("Uploading records to Cloud Sheet... (0/" + toSend.length + ")", "");
 
       for (var i = 0; i < chunks.length; i++) {
         try {
-          var res = await jsonpPromise({ action: "saveBatch", batch: JSON.stringify(chunks[i]) });
+          var isLastChunk = (i === chunks.length - 1);
+          var res = await jsonpPromise({
+            action: "saveBatch",
+            batch: JSON.stringify(chunks[i]),
+            batchId: batchId,
+            isLastChunk: isLastChunk ? "true" : "false"
+          });
           if (res && res.success) {
             savedCount += chunks[i].length;
+            if (res.whatsappAttempted) anyWhatsAppAttempted = true;
+            if (res.whatsappSent) anyWhatsAppSent = true;
             setLogStatus("Uploading... (" + savedCount + "/" + toSend.length + ")", "");
           } else {
             throw new Error(res && res.error ? res.error : "Save failed");
@@ -667,11 +700,14 @@
         }
       }
 
-      alert("All production entries pushed successfully!");
+      var whatsappNote = anyWhatsAppAttempted
+        ? (anyWhatsAppSent ? " WhatsApp PDF report sent." : " WhatsApp PDF report failed to send (check Code.gs WATI/template settings).")
+        : "";
+      alert("All production entries pushed successfully!" + whatsappNote);
       centralBatchCollection = [];
       persistPendingBatch();
       refreshHistoryLogDisplay();
-      setLogStatus("Batch submitted successfully!", "success");
+      setLogStatus("Batch submitted successfully!" + whatsappNote, anyWhatsAppAttempted && !anyWhatsAppSent ? "error" : "success");
       saveBtn.disabled = false;
     }
 
