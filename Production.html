@@ -825,23 +825,19 @@
       if (!challans.length) { box.innerHTML = '<div class="empty-note" style="color:var(--green);">✅ Koi pending return challan nahi hai.</div>'; return; }
       var html = "";
       challans.forEach(function(ch, cIdx){
-        var rows = "";
-        ch.items.forEach(function(it, idx){
-          rows += '<div class="ret-item-row"><span>' + (idx+1) + '</span><span>' + esc(it.product) +
-            '<br><span style="font-size:11px; color:var(--text-soft);">' + esc(it.category) + (it.code ? ' | ' + esc(it.code) : '') + '</span></span>' +
-            '<span class="ret-sent-tag">Sent: <b>' + it.qty + '</b></span>' +
-            '<input class="ret-qty-input" type="number" step="any" min="0" value="' + it.qty + '" aria-label="Received qty for ' + esc(it.product) + '"></div>';
-        });
-        var skip = (ch.skipped && ch.skipped.length) ? '<div class="ret-skip-note">ℹ ' + ch.skipped.length + ' bakery item(s) skipped: ' + esc(ch.skipped.join(', ')) + '</div>' : '';
         html += '<div class="ret-card" id="ret-card-' + cIdx + '">' +
-          '<div class="challan-header"><div class="challan-brand">Raghuvir Sweets &amp; Bakers</div><div class="challan-title">Return Challan</div>' +
+          '<div class="challan-header"><div class="challan-brand">Raghuvir Sweets &amp; Bakers</div><div class="challan-title">Return Challan — ' + esc(ch.department) + '</div>' +
           '<div class="challan-meta-row"><span>Challan No: <b>' + esc(ch.challanNo) + '</b></span><span>📅 <b>' + esc(ch.date) + '</b></span></div>' +
-          '<div class="challan-meta-row"><span>From: <b>' + esc(ch.from) + '</b></span><span>To: <b>' + esc(ch.to || 'Savali Factory') + '</b></span></div>' +
-          ((ch.note || ch.createdBy) ? '<div class="challan-meta-row"><span>' + (ch.note ? 'Reason: <b>' + esc(ch.note) + '</b>' : '') + '</span><span>' + (ch.createdBy ? 'By: <b>' + esc(ch.createdBy) + '</b>' : '') + '</span></div>' : '') +
+          '<div class="challan-meta-row"><span>From: <b>' + esc(ch.from) + '</b></span><span>To: <b>' + esc(ch.to) + '</b></span></div>' +
+          '<div class="challan-meta-row"><span>Type: <b>' + esc(ch.type) + '</b></span><span>' + (ch.createdBy ? 'By: <b>' + esc(ch.createdBy) + '</b>' : '') + '</span></div>' +
+          (ch.note ? '<div class="challan-meta-row"><span>Reason: <b>' + esc(ch.note) + '</b></span></div>' : '') +
           '</div>' +
-          '<div class="challan-table"><div class="ret-item-row head"><span>#</span><span>Item (Mithai / Namkeen)</span><span>Sent</span><span>Received Qty</span></div>' + rows + '</div>' +
-          skip +
-          '<div class="challan-footer"><span>Total Items</span><span>' + ch.items.length + '</span></div>' +
+          '<div class="challan-table">' +
+            '<div class="ret-item-row head" style="grid-template-columns:1fr auto 110px;"><span>Items</span><span>Sent Qty</span><span>Received Qty</span></div>' +
+            '<div class="ret-item-row" style="grid-template-columns:1fr auto 110px;"><span><b>' + esc(ch.items) + '</b> item(s)</span>' +
+            '<span class="ret-sent-tag">Sent: <b>' + ch.qty + '</b></span>' +
+            '<input class="ret-qty-input" id="ret-qty-' + cIdx + '" type="number" step="any" min="0" value="' + ch.qty + '" aria-label="Received qty for ' + esc(ch.challanNo) + '"></div>' +
+          '</div>' +
           '<div class="ret-actions"><label for="ret-receiver-' + cIdx + '">Receiver\'s Name</label>' +
           '<input class="receiver-input" id="ret-receiver-' + cIdx + '" type="text" placeholder="Enter the name of the person receiving this return">' +
           '<button class="ret-receive-btn" type="button" onclick="receiveChallan(' + cIdx + ', this)">✅ Receive</button></div></div>';
@@ -853,24 +849,20 @@
       var ch = challans[cIdx]; if (!ch) return;
       var receiver = $("ret-receiver-" + cIdx).value.trim();
       if (!receiver) { alert("Please enter the receiver's name."); $("ret-receiver-" + cIdx).focus(); return; }
-      var qtys = [], bad = false;
-      $("ret-card-" + cIdx).querySelectorAll(".ret-qty-input").forEach(function(inp){
-        var v = parseFloat(inp.value); if (isNaN(v) || v < 0) bad = true; qtys.push(isNaN(v) ? 0 : v);
-      });
-      if (bad) { alert("Please enter a valid received quantity (0 or more) for every item."); return; }
-      if (!confirm("Receive challan " + ch.challanNo + " (" + ch.items.length + " item(s)), received by " + receiver + "?")) return;
+      var q = parseFloat($("ret-qty-" + cIdx).value);
+      if (isNaN(q) || q < 0) { alert("Please enter a valid received quantity (0 or more)."); return; }
+      if (!confirm("Receive challan " + ch.challanNo + " (" + q + " qty), received by " + receiver + "?")) return;
 
       btn.disabled = true; btn.innerText = "Saving...";
       setRetStatus("Receiving " + ch.challanNo + "...", "");
-      executeJsonpTransfer({ action: "receiveReturnChallan", challanNo: ch.challanNo, qtys: JSON.stringify(qtys), receiver: receiver }, function(res){
+      executeJsonpTransfer({ action: "receiveReturnChallan", challanNo: ch.challanNo, receivedQty: q, receiver: receiver }, function(res){
         if (res && res.success) {
           if (res.duplicate) alert("Already Received\n\n" + (res.message || ""));
-          else { alert("Return challan " + ch.challanNo + " received!"); setRetStatus(ch.challanNo + ": " + res.itemsReceived + " item(s) received.", "success"); }
+          else { alert("Return challan " + ch.challanNo + " received!"); setRetStatus(ch.challanNo + " received.", "success"); }
           loadReturnChallans();
         } else { btn.disabled = false; btn.innerText = "✅ Receive"; setRetStatus("Failed: " + (res && res.error ? res.error : "unknown error"), "error"); }
       }, function(err){ btn.disabled = false; btn.innerText = "✅ Receive"; setRetStatus("Error: " + err.message, "error"); });
     }
-
 
     startInactivityTracker();
     restorePendingBatch();
