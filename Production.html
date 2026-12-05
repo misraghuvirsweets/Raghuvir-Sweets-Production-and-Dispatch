@@ -144,6 +144,16 @@
     .popup-action-btn.cancel { background: #EFE9DE; color: var(--text); }
     .popup-action-btn.done { width: 100%; background: var(--green); color: #fff; }
 
+
+    /* ---- Manual entry (dropdown from Product_Master) ---- */
+    .manual-box{ background:#FAF7F2; border:1px solid var(--border); border-radius:12px; padding:14px; display:flex; flex-direction:column; gap:8px; }
+    .manual-box label{ font-size:11px; font-weight:700; text-transform:uppercase; color:var(--text-soft); }
+    .manual-row{ display:flex; gap:8px; flex-wrap:wrap; }
+    .manual-input{ flex:1 1 200px; padding:11px 12px; border:1px solid var(--border); border-radius:10px; font-size:14px; font-family:inherit; background:#fff; color:var(--text); outline:none; }
+    .manual-qty{ flex:0 1 110px; }
+    .manual-add-btn{ flex:0 0 auto; padding:11px 18px; border:none; border-radius:10px; font-size:14px; font-weight:700; font-family:inherit; cursor:pointer; background:var(--green); color:#fff; }
+    .manual-add-btn:disabled{ opacity:0.5; cursor:not-allowed; }
+    .manual-hint{ font-size:11.5px; color:var(--text-soft); }
     /* ---- Receive (Vishrambagh Return) ---- */
     .mode-btn-row{ display:flex; gap:8px; justify-content:center; margin-top:12px; flex-wrap:wrap; }
     .mode-btn{ flex:0 1 240px; padding:11px 14px; border-radius:10px; font-size:13.5px; font-weight:700; font-family:inherit; cursor:pointer; border:2px solid var(--green); background:#fff; color:var(--green); }
@@ -215,6 +225,19 @@
           <div id="scan-box-wrapper" class="giant-scan-box" onclick="triggerLiveScanner()">
             <strong>⚡ BLUETOOTH / CAMERA SCANNER</strong>
             <span>Scan Barcode Directly or Tap for Camera</span>
+          </div>
+
+          <div class="manual-box" id="manual-box">
+            <label>✍️ Manual Entry — Select Item (no barcode)</label>
+            <div class="manual-row">
+              <input id="manual-item-input" class="manual-input" list="manual-item-list" placeholder="Type to search item name or code..." autocomplete="off">
+              <datalist id="manual-item-list"></datalist>
+            </div>
+            <div class="manual-row">
+              <input id="manual-qty-input" class="manual-input manual-qty" type="number" step="any" min="0" placeholder="Qty (kg)">
+              <button id="manual-add-btn" class="manual-add-btn" type="button" onclick="addManualItem()">+ Add Item</button>
+            </div>
+            <div id="manual-hint" class="manual-hint">Loading item list...</div>
           </div>
 
           <div class="last-scanned-card">
@@ -825,19 +848,21 @@
       if (!challans.length) { box.innerHTML = '<div class="empty-note" style="color:var(--green);">✅ Koi pending return challan nahi hai.</div>'; return; }
       var html = "";
       challans.forEach(function(ch, cIdx){
+        var rows = "";
+        ch.items.forEach(function(it, idx){
+          rows += '<div class="ret-item-row"><span>' + (idx+1) + '</span><span>' + esc(it.product) +
+            '<br><span style="font-size:11px; color:var(--text-soft);">' + esc(it.group) + (it.code ? ' | ' + esc(it.code) : '') + '</span></span>' +
+            '<span class="ret-sent-tag">Sent: <b>' + it.qty + '</b></span>' +
+            '<input class="ret-qty-input" type="number" step="any" min="0" value="' + it.qty + '" aria-label="Received qty for ' + esc(it.product) + '"></div>';
+        });
         html += '<div class="ret-card" id="ret-card-' + cIdx + '">' +
-          '<div class="challan-header"><div class="challan-brand">Raghuvir Sweets &amp; Bakers</div><div class="challan-title">Return Challan — ' + esc(ch.department) + '</div>' +
+          '<div class="challan-header"><div class="challan-brand">Raghuvir Sweets &amp; Bakers</div><div class="challan-title">Return Challan (Outward → Factory)</div>' +
           '<div class="challan-meta-row"><span>Challan No: <b>' + esc(ch.challanNo) + '</b></span><span>📅 <b>' + esc(ch.date) + '</b></span></div>' +
           '<div class="challan-meta-row"><span>From: <b>' + esc(ch.from) + '</b></span><span>To: <b>' + esc(ch.to) + '</b></span></div>' +
-          '<div class="challan-meta-row"><span>Type: <b>' + esc(ch.type) + '</b></span><span>' + (ch.createdBy ? 'By: <b>' + esc(ch.createdBy) + '</b>' : '') + '</span></div>' +
-          (ch.note ? '<div class="challan-meta-row"><span>Reason: <b>' + esc(ch.note) + '</b></span></div>' : '') +
+          ((ch.note || ch.user) ? '<div class="challan-meta-row"><span>' + (ch.note ? 'Note: <b>' + esc(ch.note) + '</b>' : '') + '</span><span>' + (ch.user ? 'By: <b>' + esc(ch.user) + '</b>' : '') + '</span></div>' : '') +
           '</div>' +
-          '<div class="challan-table">' +
-            '<div class="ret-item-row head" style="grid-template-columns:1fr auto 110px;"><span>Items</span><span>Sent Qty</span><span>Received Qty</span></div>' +
-            '<div class="ret-item-row" style="grid-template-columns:1fr auto 110px;"><span><b>' + esc(ch.items) + '</b> item(s)</span>' +
-            '<span class="ret-sent-tag">Sent: <b>' + ch.qty + '</b></span>' +
-            '<input class="ret-qty-input" id="ret-qty-' + cIdx + '" type="number" step="any" min="0" value="' + ch.qty + '" aria-label="Received qty for ' + esc(ch.challanNo) + '"></div>' +
-          '</div>' +
+          '<div class="challan-table"><div class="ret-item-row head"><span>#</span><span>Item (Sweets / Namkeen)</span><span>Sent</span><span>Received Qty</span></div>' + rows + '</div>' +
+          '<div class="challan-footer"><span>Total Items</span><span>' + ch.items.length + '</span></div>' +
           '<div class="ret-actions"><label for="ret-receiver-' + cIdx + '">Receiver\'s Name</label>' +
           '<input class="receiver-input" id="ret-receiver-' + cIdx + '" type="text" placeholder="Enter the name of the person receiving this return">' +
           '<button class="ret-receive-btn" type="button" onclick="receiveChallan(' + cIdx + ', this)">✅ Receive</button></div></div>';
@@ -849,23 +874,79 @@
       var ch = challans[cIdx]; if (!ch) return;
       var receiver = $("ret-receiver-" + cIdx).value.trim();
       if (!receiver) { alert("Please enter the receiver's name."); $("ret-receiver-" + cIdx).focus(); return; }
-      var q = parseFloat($("ret-qty-" + cIdx).value);
-      if (isNaN(q) || q < 0) { alert("Please enter a valid received quantity (0 or more)."); return; }
-      if (!confirm("Receive challan " + ch.challanNo + " (" + q + " qty), received by " + receiver + "?")) return;
+      var qtys = [], bad = false;
+      $("ret-card-" + cIdx).querySelectorAll(".ret-qty-input").forEach(function(inp){
+        var v = parseFloat(inp.value); if (isNaN(v) || v < 0) bad = true; qtys.push(isNaN(v) ? 0 : v);
+      });
+      if (bad) { alert("Please enter a valid received quantity (0 or more) for every item."); return; }
+      if (!confirm("Receive challan " + ch.challanNo + " (" + ch.items.length + " item(s)), received by " + receiver + "?")) return;
 
       btn.disabled = true; btn.innerText = "Saving...";
       setRetStatus("Receiving " + ch.challanNo + "...", "");
-      executeJsonpTransfer({ action: "receiveReturnChallan", challanNo: ch.challanNo, receivedQty: q, receiver: receiver }, function(res){
+      executeJsonpTransfer({ action: "receiveReturnChallan", challanNo: ch.challanNo, qtys: JSON.stringify(qtys), receiver: receiver }, function(res){
         if (res && res.success) {
           if (res.duplicate) alert("Already Received\n\n" + (res.message || ""));
-          else { alert("Return challan " + ch.challanNo + " received!"); setRetStatus(ch.challanNo + " received.", "success"); }
+          else { alert("Return challan " + ch.challanNo + " received!"); setRetStatus(ch.challanNo + ": " + res.itemsReceived + " item(s) received.", "success"); }
           loadReturnChallans();
         } else { btn.disabled = false; btn.innerText = "✅ Receive"; setRetStatus("Failed: " + (res && res.error ? res.error : "unknown error"), "error"); }
       }, function(err){ btn.disabled = false; btn.innerText = "✅ Receive"; setRetStatus("Error: " + err.message, "error"); });
     }
 
+    /* ======================= MANUAL ENTRY (item dropdown from Product_Master) ======================= */
+    var masterItems = [];
+    var masterItemByLabel = {};
+
+    function itemLabel_(it) { return it.name + (it.barcode ? " [" + it.barcode + "]" : ""); }
+
+    function loadMasterItems() {
+      executeJsonpTransfer({ action: "getItems" }, function(res){
+        if (!res || !res.success) { $("manual-hint").innerText = "Could not load item list" + (res && res.error ? ": " + res.error : "") + "."; return; }
+        masterItems = res.data || [];
+        masterItemByLabel = {};
+        var html = "";
+        masterItems.forEach(function(it){
+          var lbl = itemLabel_(it);
+          masterItemByLabel[lbl.toLowerCase()] = it;
+          html += '<option value="' + lbl.replace(/"/g, '&quot;') + '"></option>';
+        });
+        $("manual-item-list").innerHTML = html;
+        $("manual-hint").innerText = masterItems.length + " items loaded. Item select karo, qty daalo, phir + Add Item.";
+      }, function(err){ $("manual-hint").innerText = "Could not load item list (" + err.message + "). Tap here to retry."; $("manual-hint").onclick = loadMasterItems; });
+    }
+
+    function findMasterItem_(text) {
+      var t = String(text || "").trim().toLowerCase();
+      if (!t) return null;
+      if (masterItemByLabel[t]) return masterItemByLabel[t];
+      for (var i = 0; i < masterItems.length; i++) {
+        if (masterItems[i].name.toLowerCase() === t || (masterItems[i].barcode && String(masterItems[i].barcode).toLowerCase() === t)) return masterItems[i];
+      }
+      return null;
+    }
+
+    function addManualItem() {
+      resetInactivityTimer();
+      var it = findMasterItem_($("manual-item-input").value);
+      if (!it) { alert("Please select an item from the list."); $("manual-item-input").focus(); return; }
+      var qty = parseFloat($("manual-qty-input").value);
+      if (isNaN(qty) || qty <= 0) { alert("Please enter a valid quantity greater than 0."); $("manual-qty-input").focus(); return; }
+
+      currentScannedPayload = { barcode: it.barcode, qty: qty, product: it.name, category: it.category };
+      commitPayloadEntryToStaging(qty);
+      $("manual-item-input").value = "";
+      $("manual-qty-input").value = "";
+      $("manual-item-input").focus();
+    }
+
+    // Enter key in qty box = Add
+    document.addEventListener("DOMContentLoaded", function(){
+      var q = $("manual-qty-input");
+      if (q) q.addEventListener("keydown", function(ev){ if (ev.key === "Enter") { ev.preventDefault(); addManualItem(); } });
+    });
+
     startInactivityTracker();
     restorePendingBatch();
+    loadMasterItems();
   </script>
 </body>
 </html>
