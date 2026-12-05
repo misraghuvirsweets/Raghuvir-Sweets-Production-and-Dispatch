@@ -152,6 +152,16 @@
     .popup-action-btn { padding: 13px; border: none; border-radius: 10px; font-size: 14.5px; font-weight: 700; cursor: pointer; font-family: inherit; text-align: center; }
     .popup-action-btn.cancel { background: #EFE9DE; color: var(--text); }
     .popup-action-btn.done { width: 100%; background: var(--terracotta); color: #fff; }
+
+    /* ---- Manual entry (dropdown from Product_Master) ---- */
+    .manual-box{ background:#FAF7F2; border:1px solid var(--border); border-radius:12px; padding:14px; display:flex; flex-direction:column; gap:8px; }
+    .manual-box label{ font-size:11px; font-weight:700; text-transform:uppercase; color:var(--text-soft); }
+    .manual-row{ display:flex; gap:8px; flex-wrap:wrap; }
+    .manual-input{ flex:1 1 200px; padding:11px 12px; border:1px solid var(--border); border-radius:10px; font-size:14px; font-family:inherit; background:#fff; color:var(--text); outline:none; }
+    .manual-qty{ flex:0 1 110px; }
+    .manual-add-btn{ flex:0 0 auto; padding:11px 18px; border:none; border-radius:10px; font-size:14px; font-weight:700; font-family:inherit; cursor:pointer; background:var(--terracotta); color:#fff; }
+    .manual-add-btn:disabled{ opacity:0.5; cursor:not-allowed; }
+    .manual-hint{ font-size:11.5px; color:var(--text-soft); }
   </style>
 </head>
 <body>
@@ -185,6 +195,19 @@
           <div id="scan-box-wrapper" class="giant-scan-box disabled" onclick="triggerLiveScanner()">
             <strong>⚡ BLUETOOTH / CAMERA SCANNER</strong>
             <span id="scan-box-subtitle">Select Branch Destination to Enable</span>
+          </div>
+
+          <div class="manual-box" id="manual-box">
+            <label>✍️ Manual Entry — Select Item (no barcode)</label>
+            <div class="manual-row">
+              <input id="manual-item-input" class="manual-input" list="manual-item-list" placeholder="Type to search item name or code..." autocomplete="off">
+              <datalist id="manual-item-list"></datalist>
+            </div>
+            <div class="manual-row">
+              <input id="manual-qty-input" class="manual-input manual-qty" type="number" step="any" min="0" placeholder="Qty (kg)">
+              <button id="manual-add-btn" class="manual-add-btn" type="button" onclick="addManualItem()">+ Add Item</button>
+            </div>
+            <div id="manual-hint" class="manual-hint">Loading item list...</div>
           </div>
 
           <div class="last-scanned-card">
@@ -785,8 +808,63 @@
       }
     }
 
+
+    /* ======================= MANUAL ENTRY (item dropdown from Product_Master) ======================= */
+    var masterItems = [];
+    var masterItemByLabel = {};
+
+    function itemLabel_(it) { return it.name + (it.barcode ? " [" + it.barcode + "]" : ""); }
+
+    function loadMasterItems() {
+      executeJsonpTransfer({ action: "getItems" }, function(res){
+        if (!res || !res.success) { $("manual-hint").innerText = "Could not load item list" + (res && res.error ? ": " + res.error : "") + "."; return; }
+        masterItems = res.data || [];
+        masterItemByLabel = {};
+        var html = "";
+        masterItems.forEach(function(it){
+          var lbl = itemLabel_(it);
+          masterItemByLabel[lbl.toLowerCase()] = it;
+          html += '<option value="' + lbl.replace(/"/g, '&quot;') + '"></option>';
+        });
+        $("manual-item-list").innerHTML = html;
+        $("manual-hint").innerText = masterItems.length + " items loaded. Item select karo, qty daalo, phir + Add Item.";
+      }, function(err){ $("manual-hint").innerText = "Could not load item list (" + err.message + "). Tap here to retry."; $("manual-hint").onclick = loadMasterItems; });
+    }
+
+    function findMasterItem_(text) {
+      var t = String(text || "").trim().toLowerCase();
+      if (!t) return null;
+      if (masterItemByLabel[t]) return masterItemByLabel[t];
+      for (var i = 0; i < masterItems.length; i++) {
+        if (masterItems[i].name.toLowerCase() === t || (masterItems[i].barcode && String(masterItems[i].barcode).toLowerCase() === t)) return masterItems[i];
+      }
+      return null;
+    }
+
+    function addManualItem() {
+      resetInactivityTimer();
+      if (!selectedBranchName) { alert("Please select a Branch (Ram Mandir / Vishrambagh) first."); return; }
+      var it = findMasterItem_($("manual-item-input").value);
+      if (!it) { alert("Please select an item from the list."); $("manual-item-input").focus(); return; }
+      var qty = parseFloat($("manual-qty-input").value);
+      if (isNaN(qty) || qty <= 0) { alert("Please enter a valid quantity greater than 0."); $("manual-qty-input").focus(); return; }
+
+      currentScannedPayload = { barcode: it.barcode, qty: qty, product: it.name, category: it.category };
+      commitPayloadEntryToStaging(qty);
+      $("manual-item-input").value = "";
+      $("manual-qty-input").value = "";
+      $("manual-item-input").focus();
+    }
+
+    // Enter key in qty box = Add
+    document.addEventListener("DOMContentLoaded", function(){
+      var q = $("manual-qty-input");
+      if (q) q.addEventListener("keydown", function(ev){ if (ev.key === "Enter") { ev.preventDefault(); addManualItem(); } });
+    });
+
     startInactivityTracker();
     restorePendingBatch();
+    loadMasterItems();
   </script>
 </body>
 </html>
